@@ -1,0 +1,109 @@
+name: Backend CI
+
+on:
+  push:
+    branches:
+      - auth
+      - main
+  pull_request:
+    branches:
+      - auth
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DATABASE_URL: mysql://ci_user:ci_password@127.0.0.1:3306/ticketing_ci
+
+jobs:
+  validate:
+    name: Install and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Display runtime versions
+        run: |
+          node --version
+          npm --version
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Validate Prisma schema
+        run: npx prisma validate
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
+
+      - name: Validate JavaScript syntax
+        shell: bash
+        run: |
+          while IFS= read -r -d '' file; do
+            echo "Checking $file"
+            node --check "$file"
+          done < <(find src prisma -type f -name "*.js" -print0)
+
+      - name: Enforce repository security policy
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          tracked_env_files="$(
+            git ls-files |
+            grep -E '(^|/)\.env($|\.)' |
+            grep -vE '(^|/)\.env\.example$' ||
+            true
+          )"
+
+          if [ -n "$tracked_env_files" ]; then
+            echo "::error::Sensitive environment files are tracked:"
+            echo "$tracked_env_files"
+            exit 1
+          fi
+
+          tracked_node_modules="$(
+            git ls-files |
+            grep -E '(^|/)node_modules/' ||
+            true
+          )"
+
+          if [ -n "$tracked_node_modules" ]; then
+            echo "::error::node_modules must not be tracked."
+            exit 1
+          fi
+
+          git ls-files --error-unmatch package-lock.json > /dev/null
+
+          tracked_migrations="$(
+            git ls-files |
+            grep -E '^prisma/migrations/' ||
+            true
+          )"
+
+          if [ -z "$tracked_migrations" ]; then
+            echo "::error::Prisma migrations are not version-controlled."
+            exit 1
+          fi
+
+          echo "Repository security policy checks passed."
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
