@@ -53,6 +53,9 @@ jobs:
       - name: Generate Prisma Client
         run: npx prisma generate
 
+      - name: Type-check backend
+        run: npm run typecheck
+
       - name: Validate JavaScript syntax
         shell: bash
         run: |
