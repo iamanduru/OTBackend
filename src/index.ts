@@ -1,7 +1,5 @@
-// src/index.js
 import express from 'express';
 import morgan from 'morgan';
-import dotenv from 'dotenv';
 import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -9,26 +7,20 @@ import swaggerUi from 'swagger-ui-express';
 import swaggerJsdoc from 'swagger-jsdoc';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import type { ErrorRequestHandler } from 'express';
+import { env } from './config/env.js';
 
 import authRouter from './routes/authRoutes.js';
 import userRouter from './routes/userRoutes.js';
 import eventRouter from './routes/eventRoutes.js';
 import orderRouter from './routes/orderRoutes.js';
 import mpesaRouter from './routes/mpesaRoutes.js';
-import ticketRouter from './routes/ticketRoutes.js';                 // serves /tickets/:code.pdf
-import orderAdminRouter from './routes/orderAdminRoutes.js';         // /admin/orders
-import ticketValidationRouter from './routes/ticketValidationRoutes.js'; // /tickets/validate|use
+import ticketRouter from './routes/ticketRoutes.js';
+import orderAdminRouter from './routes/orderAdminRoutes.js';
+import ticketValidationRouter from './routes/ticketValidationRoutes.js';
 import adminStatsRouter from './routes/adminStatsRoutes.js';
 import affiliateRouter from './routes/affiliateRoutes.js';
 
-
-dotenv.config();
-
-// Required environment sanity check
-if (!process.env.JWT_SECRET) {
-  console.error('FATAL: JWT_SECRET not set in environment');
-  process.exit(1);
-}
 
 const app = express();
 
@@ -93,16 +85,27 @@ app.use('/', affiliateRouter);
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // Global error handler (with extra detail in non-production)
-app.use((err, _req, res, _next) => {
+const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   console.error('Unhandled error:', err);
-  const payload = { error: 'Internal server error' };
-  if (process.env.NODE_ENV !== 'production') {
-    payload.details = err.message;
-  }
-  res.status(500).json(payload);
-});
 
-const PORT = process.env.PORT || 5000;
+  const payload: {
+    error: string;
+    details?: string;
+  } = {
+    error: 'Internal server error'
+  };
+
+  if (env.NODE_ENV !== 'production') {
+    payload.details =
+      err instanceof Error ? err.message : 'Unknown error';
+  }
+
+  res.status(500).json(payload);
+};
+
+app.use(globalErrorHandler);
+
+const PORT = env.PORT;
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
   console.log(`Swagger docs available at http://localhost:${PORT}/api-docs`);
